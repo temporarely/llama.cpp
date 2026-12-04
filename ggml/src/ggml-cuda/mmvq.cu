@@ -884,13 +884,13 @@ static __global__ void mul_mat_vec_q(
             if (use_bias) {
                 // an F32 bias, or a BF16 one of a BF16 result
                 if (fusion.x_bias_type == GGML_TYPE_BF16) {
-                    const nv_bfloat16 * x_bias_bf16 = (const nv_bfloat16 *) fusion.x_bias + sample_dst * stride_sample_dst + channel_bias * stride_channel_dst + row0;
+                    const nv_bfloat16 * x_bias_bf16 = (const nv_bfloat16 *) fusion.x_bias + (int64_t)sample_dst * stride_sample_dst + (int64_t)channel_bias * stride_channel_dst + row0;
 #pragma unroll
                     for (int j = 0; j < ncols_dst; ++j) {
                         x_biases[j] = ggml_cuda_cast<float>(x_bias_bf16[j * stride_col_dst + threadIdx.x]);
                     }
                 } else {
-                    x_bias = x_bias + sample_dst * stride_sample_dst + channel_bias * stride_channel_dst + row0;
+                    x_bias = x_bias + (int64_t)sample_dst * stride_sample_dst + (int64_t)channel_bias * stride_channel_dst + row0;
 #pragma unroll
                     for (int j = 0; j < ncols_dst; ++j) {
                         x_biases[j] = x_bias[j * stride_col_dst + threadIdx.x];
@@ -898,7 +898,7 @@ static __global__ void mul_mat_vec_q(
                 }
             }
             if (use_gate_bias) {
-                gate_bias = gate_bias + sample_dst * stride_sample_dst + channel_bias * stride_channel_dst + row0;
+                gate_bias = gate_bias + (int64_t)sample_dst * stride_sample_dst + (int64_t)channel_bias * stride_channel_dst + row0;
 #pragma unroll
                 for (int j = 0; j < ncols_dst; ++j) {
                     gate_biases[j] = gate_bias[j * stride_col_dst + threadIdx.x];
@@ -919,8 +919,8 @@ static __global__ void mul_mat_vec_q(
     float tmp[ncols_dst][rows_per_cuda_block] = {{0.0f}};
     float tmp_gate[ncols_dst][rows_per_cuda_block] = {{0.0f}};
 
-    const block_q8_1 * y = ((const block_q8_1 *) vy) + sample_y*stride_sample_y + channel_y*stride_channel_y;
-    const int kbx_offset = sample_x*stride_sample_x + channel_x*stride_channel_x + row0*stride_row_x;
+    const block_q8_1 * y = ((const block_q8_1 *) vy) + int64_t(sample_y)*stride_sample_y + int64_t(channel_y)*stride_channel_y;
+    const int64_t kbx_offset = int64_t(sample_x)*stride_sample_x + int64_t(channel_x)*stride_channel_x + int64_t(row0)*stride_row_x;
 
     for (int kbx = tid / (qi/vdr); kbx < blocks_per_row_x; kbx += blocks_per_iter) {
         const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
@@ -1005,7 +1005,7 @@ static __global__ void mul_mat_vec_q(
         return;
     }
 
-    const int64_t offset_dst = sample_dst*stride_sample_dst + channel_dst*stride_channel_dst + row0;
+    const int64_t offset_dst = (int64_t)sample_dst*stride_sample_dst + (int64_t)channel_dst*stride_channel_dst + row0;
 
     // sum up partial sums and write back result, dst_row0 is of the type of dst
     const auto write_back = [&](auto * dst_row0) {
@@ -1168,8 +1168,8 @@ static __global__ void mul_mat_vec_q_moe(
     const uint32_t channel_x = id;
     const uint32_t channel_y = fastmodulo(channel_dst, nchannels_y);
 
-    const block_q8_1 * y = ((const block_q8_1 *) vy) + channel_y*stride_channel_y + token_idx*stride_col_y;
-    const int kbx_offset  = channel_x*stride_channel_x + row0*stride_row_x;
+    const block_q8_1 * y = ((const block_q8_1 *) vy) + int64_t(channel_y)*stride_channel_y + int64_t(token_idx)*stride_col_y;
+    const int64_t kbx_offset  = int64_t(channel_x)*stride_channel_x + int64_t(row0)*stride_row_x;
 
     // partial sum for each thread
     float tmp[c_rows_per_block] = {0.0f};
@@ -1246,7 +1246,7 @@ static __global__ void mul_mat_vec_q_moe(
                 }
             }
         }
-        dst[channel_dst*stride_channel_dst + token_idx*stride_col_dst + row0 + threadIdx.x] = ggml_cuda_cast<dst_t>(result);
+        dst[(int64_t)channel_dst*stride_channel_dst + (int64_t)token_idx*stride_col_dst + row0 + threadIdx.x] = ggml_cuda_cast<dst_t>(result);
     }
 
     if constexpr (!has_fusion) {
