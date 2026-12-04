@@ -62,8 +62,8 @@ static __global__ void mul_mat_vec_f(
     y   += int64_t(sample_y)  *stride_sample_y   + int64_t(channel_y)  *stride_channel_y;
     dst += int64_t(sample_dst)*stride_sample_dst + int64_t(channel_dst)*stride_channel_dst;
     if constexpr (is_multi_token_id) {
-        y   += token_idx*stride_col_y2*2;
-        dst += token_idx*stride_col_dst;
+        y   += int64_t(token_idx)*stride_col_y2*2;
+        dst += int64_t(token_idx)*stride_col_dst;
     }
 
     bool use_gate = false;

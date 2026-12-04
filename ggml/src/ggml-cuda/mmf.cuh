@@ -335,7 +335,7 @@ static __global__ void mul_mat_f_ids(
                         const int token   = (int) qrm.x;
                         const int channel = (int) qrm.y;
                         if (token < ncols_dst_total) {
-                            val = y[channel*stride_channel_y + token*stride_col_y + col];
+                            val = y[int64_t(channel)*stride_channel_y + int64_t(token)*stride_col_y + col];
                         }
                     }
                     vals[j0] = val;
@@ -387,7 +387,7 @@ static __global__ void mul_mat_f_ids(
                         const int token   = (int) qrm.x;
                         const int channel = (int) qrm.y;
                         if (token < ncols_dst_total) {
-                            tmp = *(const float2*) &y[channel*stride_channel_y + 2*(token*stride_col_y + col)];
+                            tmp = *(const float2*) &y[int64_t(channel)*stride_channel_y + 2*(int64_t(token)*stride_col_y + col)];
                         }
                     }
                     vals[j0] = tmp;
@@ -489,7 +489,7 @@ static __global__ void mul_mat_f_ids(
                 const int slot = (int) qrm.y;
 #pragma unroll
                 for (int i0 = 0; i0 < sizeof(sum)/sizeof(sum[0]); ++i0) {
-                    dst[slot * stride_channel_dst + token * stride_col_dst + row0 + i0*warp_size + threadIdx.x] = sum[i0];
+                    dst[int64_t(slot) * stride_channel_dst + int64_t(token) * stride_col_dst + row0 + i0*warp_size + threadIdx.x] = sum[i0];
                 }
             }
         }

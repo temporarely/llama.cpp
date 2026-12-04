@@ -26,7 +26,7 @@ static __global__ void norm_f32(const float * x,
     for (int sample = blockIdx.z; sample < nsamples; sample += gridDim.z) {
         for (int channel = blockIdx.y; channel < nchannels; channel += gridDim.y) {
             const float * xc   = x   + sample*stride_sample + channel*stride_channel + row*stride_row;
-            float       * dstc = dst + ((sample*nchannels + channel)*nrows + row)*ncols;
+            float       * dstc = dst + (((int64_t)sample*nchannels + channel)*nrows + row)*ncols;
 
             float2 mean_var = make_float2(0.0f, 0.0f);
 
@@ -166,7 +166,7 @@ static __global__ void rms_norm_f32(const T *     x,
     for (int sample = blockIdx.z; sample < nsamples; sample += gridDim.z) {
         for (int channel = blockIdx.y; channel < nchannels; channel += gridDim.y) {
             const T * xc   = x   + sample*stride_sample + channel*stride_channel + row*stride_row;
-            T       * dstc = dst + ((sample*nchannels + channel)*nrows + row)*ncols;
+            T       * dstc = dst + (((int64_t)sample*nchannels + channel)*nrows + row)*ncols;
 
             [[maybe_unused]] const float * mulc = nullptr;
             if constexpr (do_multiply) {
@@ -372,7 +372,7 @@ static __global__ void l2_norm_f32(
     for (int sample = blockIdx.z; sample < nsamples; sample += gridDim.z) {
         for (int channel = blockIdx.y; channel < nchannels; channel += gridDim.y) {
             const float * xc   = x   + sample*stride_sample + channel*stride_channel + row*stride_row;
-            float       * dstc = dst + ((sample*nchannels + channel)*nrows + row)*ncols;
+            float       * dstc = dst + (((int64_t)sample*nchannels + channel)*nrows + row)*ncols;
 
             float tmp = 0.0f; // partial sum for thread in warp
 
@@ -420,7 +420,7 @@ static __global__ void l2_clip_f32(
         for (int channel = blockIdx.y; channel < nchannels; channel += gridDim.y) {
             const float * xc   = x   + sample*stride_sample + channel*stride_channel + row*stride_row;
             const float * wc   = has_w ? w + sample*w_stride_sample + channel*w_stride_channel + row*w_stride_row : nullptr;
-            float       * dstc = dst + ((sample*nchannels + channel)*nrows + row)*ncols;
+            float       * dstc = dst + (((int64_t)sample*nchannels + channel)*nrows + row)*ncols;
 
             float tmp = 0.0f;
 
