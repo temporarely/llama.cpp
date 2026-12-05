@@ -1,4 +1,18 @@
-# llama.cpp
+# llama.cpp (prism fork) — Pascal (GTX 1080 Ti sm_61) stability patch
+
+> **Fork of [PrismML-Eng/llama.cpp](https://github.com/PrismML-Eng/llama.cpp) at tag `prism-b12232-f702476`.**
+> On Pascal (GTX 1080 Ti, CUDA sm_61) stock prism crashes with Xid 13 on every inference. One commit fixes it.
+
+## Patch in this fork
+
+**Xid 13** ("Illegal Instruction Encoding"), kernel PC `0xd3eff2` (EPC `0x52c644`), all 28 TPCs simultaneously — deterministic `int32` pointer arithmetic overflow.
+
+| Commit | Files changed | Root cause | Fixed symptom |
+|--------|--------------|-----------|---------------|
+| [`f919f53`](../../commit/f919f53) | `norm.cu`, `mmvq.cu`, `mmf.cuh`, `mmvf.cu` | `int32 × int64` stride products silently truncate at large tensor offsets | Xid 13 on every inference with Q8_K_P / Q8_0 models on Pascal |
+
+---
+
 
 > [!IMPORTANT]
 > **This is the PrismML fork of llama.cpp**, the main line behind the [Bonsai](https://huggingface.co/collections/prism-ml/bonsai) models (branch `prism`, developed as `prism-v7`). It tracks current mainline llama.cpp and adds the fork's low-bit formats and runtime features on top.
