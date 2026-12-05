@@ -1,4 +1,23 @@
-# llama.cpp
+# llama.cpp — Pascal (GTX 1080 Ti sm_61) stability patches
+
+> **Fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) at `a274a394`.**
+> On Pascal (GTX 1080 Ti, CUDA sm_61) stock llama.cpp crashes constantly under real inference load — Xid 13 on every request. These 4 commits fix it. Everything else below is unmodified upstream.
+
+## Patches in this fork
+
+All crashes are **Xid 13** ("Illegal Instruction Encoding") in `dmesg`, hitting deterministic CUDA kernel PC `0xd3eff2` (EPC `0x52c644`) — always all 28 TPCs simultaneously. That pattern means deterministic pointer arithmetic overflow, not hardware failure.
+
+| Commit | Files changed | Root cause | Fixed symptom |
+|--------|--------------|-----------|---------------|
+| [`9014a9b8`](../../commit/9014a9b8) | `norm.cu`, `mmvq.cu`, `mmf.cuh`, `mmvf.cu` | `int32 × int64` stride products silently truncate — multiplier stays `int32`, overflows at large tensor offsets | Xid 13 at PC `0xd3eff2` on every inference with Q8_0 / Q8_K_P models |
+| [`5cd3441d`](../../commit/5cd3441d) | `ssm-scan.cu` | Same overflow in Mamba-2 SSM: `src6[seq_idx] * src0_nb3` and `blockIdx.x * src0_nb3` are `int32 × int32` | Xid 13 on second inference with Qwen4-35B (SSM layers, `ssm_scan_f32_group<4,128>`) |
+| [`254c6215`](../../commit/254c6215) | `ggml-cuda.cu` | `set_tensor` used `cudaStreamPerThread`, which does **not** synchronize with `cudaStreamNonBlocking` compute streams — CPU races the GPU writing `inp_s_copy` (SSM slot indices) while the CUDA graph still reads it | Xid 13 at SASS PC `0xBF8` after ~190 decode tokens in Qwen4-35B; workaround: `Environment=CUDA_LAUNCH_BLOCKING=1` |
+| [`8992ce14`](../../commit/8992ce14) | `ggml-cuda.cu` | Reverts `memset_tensor` from null stream back to `cudaStreamPerThread` — memset runs only at buffer init, the null stream change in `254c6215` was unnecessary here | Cleanup; no functional change during inference |
+
+> **Note on `254c6215`**: The commit comment is misleading — it claims the null stream serializes with *all* streams, but this is incorrect for `cudaStreamNonBlocking`. The race is properly suppressed by `CUDA_LAUNCH_BLOCKING=1`. A correct code-side fix using CUDA events on the compute stream is pending.
+
+---
+
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
