@@ -1085,11 +1085,12 @@ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
 
     ggml_cuda_set_device(ctx->device);
-    // cudaMemcpy (null stream) ensures cross-stream visibility: the null stream serializes
-    // with ALL other streams, so the main compute stream (ctx->stream()) is guaranteed to
-    // see the written tensor data. cudaMemcpyAsync(cudaStreamPerThread) + StreamSynchronize
-    // only syncs the CPU but does not create a happens-before with ctx->stream(), causing
-    // Xid 13 on qwen4exp SSM slot index updates (second inference and beyond).
+    // CAUTION: neither cudaMemcpy (null/legacy stream) nor cudaMemcpyAsync(cudaStreamPerThread)
+    // creates a happens-before ordering with cudaStreamNonBlocking compute streams (ctx->stream()).
+    // Both can race with a running CUDA graph reading the tensor on the compute stream.
+    // The race is suppressed at runtime via CUDA_LAUNCH_BLOCKING=1.
+    // Proper fix: record a cudaEvent_t on ctx->stream() after each graph launch and call
+    // cudaStreamWaitEvent() here before copying, so set_tensor waits for the graph to finish.
     CUDA_CHECK(cudaMemcpy((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice));
 }
 
