@@ -1081,17 +1081,31 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
 }
 
+// Per-device events for ordering set_tensor DMA against CUDA graph replay on
+// the non-blocking compute stream.  set_tensor waits for the graph to finish
+// before the HtD copy; the graph waits for set_tensor to finish before launch.
+static cudaEvent_t s_graph_done_event[GGML_CUDA_MAX_DEVICES]       = {};
+static cudaEvent_t s_set_tensor_done_event[GGML_CUDA_MAX_DEVICES]  = {};
+
 static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
 
     ggml_cuda_set_device(ctx->device);
-    // CAUTION: neither cudaMemcpy (null/legacy stream) nor cudaMemcpyAsync(cudaStreamPerThread)
-    // creates a happens-before ordering with cudaStreamNonBlocking compute streams (ctx->stream()).
-    // Both can race with a running CUDA graph reading the tensor on the compute stream.
-    // The race is suppressed at runtime via CUDA_LAUNCH_BLOCKING=1.
-    // Proper fix: record a cudaEvent_t on ctx->stream() after each graph launch and call
-    // cudaStreamWaitEvent() here before copying, so set_tensor waits for the graph to finish.
+
+    // If a graph is (or was) running on the non-blocking compute stream for this device,
+    // make the legacy stream wait for it before the HtD DMA.  This prevents the DMA from
+    // writing a tensor while the graph is still reading it.
+    if (s_graph_done_event[ctx->device]) {
+        CUDA_CHECK(cudaStreamWaitEvent(cudaStreamLegacy, s_graph_done_event[ctx->device], 0));
+    }
     CUDA_CHECK(cudaMemcpy((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice));
+
+    // Record DMA completion on the legacy stream so the next graph launch can
+    // wait for it before reading the tensor.
+    if (!s_set_tensor_done_event[ctx->device]) {
+        CUDA_CHECK(cudaEventCreateWithFlags(&s_set_tensor_done_event[ctx->device], cudaEventDisableTiming));
+    }
+    CUDA_CHECK(cudaEventRecord(s_set_tensor_done_event[ctx->device], cudaStreamLegacy));
 }
 
 static void ggml_backend_cuda_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
@@ -3281,7 +3295,16 @@ static void ggml_cuda_graph_launch_chunk(ggml_backend_cuda_context * cuda_ctx, g
     }
     CUDA_CHECK(cudaGraphDestroy(cuda_graph));
 
+    // Wait for any pending set_tensor DMA before reading tensors in this graph.
+    if (s_set_tensor_done_event[cuda_ctx->device]) {
+        CUDA_CHECK(cudaStreamWaitEvent(cuda_ctx->stream(), s_set_tensor_done_event[cuda_ctx->device], 0));
+    }
     CUDA_CHECK(cudaGraphLaunch(graph->instances[idx], cuda_ctx->stream()));
+    // Record graph completion so subsequent set_tensor calls know when it is safe to DMA-write.
+    if (!s_graph_done_event[cuda_ctx->device]) {
+        CUDA_CHECK(cudaEventCreateWithFlags(&s_graph_done_event[cuda_ctx->device], cudaEventDisableTiming));
+    }
+    CUDA_CHECK(cudaEventRecord(s_graph_done_event[cuda_ctx->device], cuda_ctx->stream()));
 }
 #endif // USE_CUDA_GRAPH
 
@@ -3505,8 +3528,17 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
     if (use_cuda_graph && !cuda_graph_update_required) {
         // the chunks were launched during capture, otherwise launch them here
         for (cudaGraphExec_t instance : graph->instances) {
+            // Wait for any pending set_tensor DMA before reading tensors in this graph.
+            if (s_set_tensor_done_event[cuda_ctx->device]) {
+                CUDA_CHECK(cudaStreamWaitEvent(cuda_ctx->stream(), s_set_tensor_done_event[cuda_ctx->device], 0));
+            }
             CUDA_CHECK(cudaGraphLaunch(instance, cuda_ctx->stream()));
         }
+        // Record graph completion (after last chunk) so set_tensor can DMA-write safely.
+        if (!s_graph_done_event[cuda_ctx->device]) {
+            CUDA_CHECK(cudaEventCreateWithFlags(&s_graph_done_event[cuda_ctx->device], cudaEventDisableTiming));
+        }
+        CUDA_CHECK(cudaEventRecord(s_graph_done_event[cuda_ctx->device], cuda_ctx->stream()));
 #else
         GGML_UNUSED(graph_key);
         graph_evaluated_or_captured = true;
