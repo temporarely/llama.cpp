@@ -3568,6 +3568,14 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend, 
 
     ggml_cuda_set_device(cuda_ctx->device);
 
+    // Wait for any pending HtD DMA from set_tensor before this compute pass begins.
+    // This guards the direct-execution path (Pascal sm_61 where CUDA graphs are disabled
+    // by architecture) and the graph-capture warmup path.  The graph-replay path has
+    // additional per-launch guards inside ggml_cuda_graph_launch_chunk and the replay loop.
+    if (s_set_tensor_done_event[cuda_ctx->device]) {
+        CUDA_CHECK(cudaStreamWaitEvent(cuda_ctx->stream(), s_set_tensor_done_event[cuda_ctx->device], 0));
+    }
+
     bool use_cuda_graph             = false;
     bool cuda_graph_update_required = false;
     const void * graph_key = nullptr;
@@ -3624,6 +3632,14 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend, 
     }
 
     ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
+
+    // Record compute completion so that the next set_tensor call can safely DMA-write tensors.
+    // Combined with the wait at function entry this provides full ordering for all execution
+    // paths including direct dispatch (Pascal/no-graph) and CUDA graph capture/replay.
+    if (!s_graph_done_event[cuda_ctx->device]) {
+        CUDA_CHECK(cudaEventCreateWithFlags(&s_graph_done_event[cuda_ctx->device], cudaEventDisableTiming));
+    }
+    CUDA_CHECK(cudaEventRecord(s_graph_done_event[cuda_ctx->device], cuda_ctx->stream()));
 
     return GGML_STATUS_SUCCESS;
 }
