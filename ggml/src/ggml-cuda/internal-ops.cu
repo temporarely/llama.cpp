@@ -8,7 +8,7 @@
 #include <thread>
 
 #if defined(__x86_64__) || defined(_M_X64)
-#include <immintrin.h>
+#include <xmmintrin.h>  // only _mm_pause() used here; avoids AMX headers on GCC 13
 #elif defined(_M_ARM64)
 #include <intrin.h>
 #endif
