@@ -430,6 +430,11 @@ static ggml_cuda_gdn_mma_args<T> ggml_cuda_gdn_mma_args_from_tensor(const ggml_t
 }
 
 bool ggml_cuda_gated_delta_net_prologue_supported(int device, const ggml_tensor * dst, const ggml_cuda_gated_delta_net_fused_cache & cache) {
+    // prologue writes SSM state directly to cache.data in one kernel; on Pascal (sm_61)
+    // lazy-loaded tensors may not be GPU-resident, causing Xid 13 (FAULT_PDE write)
+    if (ggml_cuda_info().devices[device].cc < GGML_CUDA_CC_VOLTA) {
+        return false;
+    }
     const ggml_tensor * v = dst->src[2];
     if (v->ne[0] != 128 || dst->src[3]->ne[0] != 1 || ggml_get_op_params_i32(dst, 0) > 1 || dst->src[0]->type != GGML_TYPE_F32) {
         return false;
