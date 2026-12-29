@@ -1,4 +1,25 @@
-# llama.cpp
+# llama.cpp for Pascal (GTX 1080 Ti)
+
+Fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) with CUDA fixes for Pascal cards (sm_61): integer overflows ([1](../../commit/0921374eb), [2](../../commit/33ea26aac)), a [build fix](../../commit/f4ea0254c) for older CPUs and a [crash fix](../../commit/27a96a1c4) for Gated DeltaNet models such as Qwen4. The rest is upstream.
+
+### Still crashing with Xid 13? Try a lower memory clock
+
+This shows whether the card reported errors:
+
+```sh
+sudo dmesg | grep "NVRM: Xid"
+```
+
+My GTX 1080 Ti misread its own memory at the normal clock. This lowers the clock by about 500 MHz (Linux, first GPU, until the next reboot):
+
+```sh
+sudo nvidia-smi -pm 1
+sudo python3 -c 'import ctypes as c; n=c.CDLL("libnvidia-ml.so.1"); n.nvmlInit_v2(); h=c.c_void_p(); n.nvmlDeviceGetHandleByIndex_v2(0,c.byref(h)); print("0 = ok:", n.nvmlDeviceSetMemClkVfOffset(h,c.c_int(-1000)))'
+```
+
+`0` instead of `-1000` undoes it. The last Qwen4 crash before this came after 87 minutes; since then it has run for over 3 days without an Xid (also with `CUDA_LAUNCH_BLOCKING=1`). That is one card, so it may not help on yours.
+
+---
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
