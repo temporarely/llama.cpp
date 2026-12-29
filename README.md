@@ -17,7 +17,7 @@ sudo nvidia-smi -pm 1
 sudo python3 -c 'import ctypes as c; n=c.CDLL("libnvidia-ml.so.1"); n.nvmlInit_v2(); h=c.c_void_p(); n.nvmlDeviceGetHandleByIndex_v2(0,c.byref(h)); print("0 = ok:", n.nvmlDeviceSetMemClkVfOffset(h,c.c_int(-1000)))'
 ```
 
-`0` instead of `-1000` undoes it. The last Qwen4 crash before this came after 87 minutes; since then it has run for over 3 days without an Xid (also with `CUDA_LAUNCH_BLOCKING=1`). That is one card, so it may not help on yours.
+`0` instead of `-1000` undoes it. The last Qwen4 crash before this came after 87 minutes; since then it has run for over 3 days without an Xid (also with `CUDA_LAUNCH_BLOCKING=1`). A GPU core offset of −200 MHz and a fixed 3.5 GHz CPU clock were also active; their effect is not tested separately yet. That is one card, so it may not help on yours.
 
 ---
 
